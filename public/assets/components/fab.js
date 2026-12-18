@@ -1,6 +1,9 @@
 import { loadCSS } from "../helpers/loader.js";
+import assert from "../lib/assert.js";
 
-export default class ComponentFab extends window.HTMLButtonElement {
+await loadCSS(import.meta.url, "./fab.css");
+
+export default class ComponentFab extends HTMLButtonElement {
     constructor() {
         super();
         this.innerHTML = `<div class="content"></div>`;
@@ -8,8 +11,7 @@ export default class ComponentFab extends window.HTMLButtonElement {
     }
 
     async render($icon) {
-        await loadCSS(import.meta.url, "./fab.css");
-        this.querySelector(".content").replaceChildren($icon);
+        assert.type(this.querySelector(".content"), HTMLElement).replaceChildren($icon);
     }
 }
 

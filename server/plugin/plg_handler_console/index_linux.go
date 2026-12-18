@@ -8,11 +8,6 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
-	"github.com/creack/pty"
-	"github.com/gorilla/mux"
-	"github.com/gorilla/websocket"
-	. "github.com/mickael-kerjean/filestash/server/common"
-	"golang.org/x/crypto/bcrypt"
 	"io"
 	"net/http"
 	"os"
@@ -21,6 +16,13 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	. "github.com/mickael-kerjean/filestash/server/common"
+
+	"github.com/creack/pty"
+	"github.com/gorilla/mux"
+	"github.com/gorilla/websocket"
+	"golang.org/x/crypto/bcrypt"
 )
 
 //go:embed src/app.css
@@ -47,10 +49,9 @@ var console_enable = func() bool {
 }
 
 func init() {
-	console_enable()
-	Hooks.Register.HttpEndpoint(func(r *mux.Router, _ *App) error {
+	Hooks.Register.HttpEndpoint(func(r *mux.Router) error {
 		if console_enable() == false {
-			return nil
+			return ErrNotFound
 		}
 		r.PathPrefix("/admin/tty/").Handler(
 			AuthBasic(
@@ -64,7 +65,7 @@ func init() {
 
 var notAuthorised = func(res http.ResponseWriter, req *http.Request) {
 	time.Sleep(1 * time.Second)
-	res.Header().Set("WWW-Authenticate", `Basic realm="User protect", charset="UTF-8"`)
+	res.Header().Set("Www-Authenticate", `Basic realm="User protect", charset="UTF-8"`)
 	res.WriteHeader(http.StatusUnauthorized)
 	res.Write([]byte("Not Authorised"))
 	return
@@ -283,7 +284,7 @@ func htmlIndex(pathPrefix string) []byte {
   <body>
     <div id="terminal"></div>
     <div id="error-message"></div>
-    <script>` + AppScript(pathPrefix) + `</script>    
+    <script>` + AppScript(pathPrefix) + `</script>
   </body>
 </html>`)
 }

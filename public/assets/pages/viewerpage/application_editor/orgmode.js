@@ -2,17 +2,14 @@ import "../../../lib/vendor/codemirror/addon/mode/simple.js";
 import {
     org_cycle, org_shifttab, org_metaleft, org_metaright, org_meta_return, org_metaup,
     org_metadown, org_insert_todo_heading, org_shiftleft, org_shiftright, fold, unfold,
-    isFold, org_set_fold, org_shiftmetaleft, org_shiftmetaright,
+    isFold, org_shiftmetaleft, org_shiftmetaright,
 } from "./emacs-org.js";
+import { join } from "../../../lib/path.js";
+import { currentShare } from "../../filespage/cache.js";
 
-// TODO:
-// import { pathBuilder, dirname, currentShare } from "../../../helpers/";
+window.CodeMirror.__mode = "orgmode";
 
-const CodeMirror = window.CodeMirror;
-
-CodeMirror.__mode = "orgmode";
-
-CodeMirror.defineSimpleMode("orgmode", {
+window.CodeMirror.defineSimpleMode("orgmode", {
     start: [
         { regex: /(\*\s)(TODO|DOING|WAITING|NEXT|PENDING|)(CANCELLED|CANCELED|CANCEL|DONE|REJECTED|STOP|STOPPED|)(\s+\[\#[A-C]\]\s+|)(.*?)(?:(\s{10,}|))(\:[\S]+\:|)$/, sol: true, token: ["header level1 org-level-star", "header level1 org-todo", "header level1 org-done", "header level1 org-priority", "header level1", "header level1 void", "header level1 comment"] },
         { regex: /(\*{1,}\s)(TODO|DOING|WAITING|NEXT|PENDING|)(CANCELLED|CANCELED|CANCEL|DEFERRED|DONE|REJECTED|STOP|STOPPED|)(\s+\[\#[A-C]\]\s+|)(.*?)(?:(\s{10,}|))(\:[\S]+\:|)$/, sol: true, token: ["header org-level-star", "header org-todo", "header org-done", "header org-priority", "header", "header void", "header comment"] },
@@ -35,7 +32,8 @@ CodeMirror.defineSimpleMode("orgmode", {
         { regex: /.*/, token: "comment" },
     ],
 });
-CodeMirror.registerHelper("fold", "orgmode", function(cm, start) {
+
+window.CodeMirror.registerHelper("fold", "orgmode", function(cm, start) {
     // init
     const levelToMatch = headerLevel(start.line);
 
@@ -55,21 +53,22 @@ CodeMirror.registerHelper("fold", "orgmode", function(cm, start) {
     }
 
     return {
-        from: CodeMirror.Pos(start.line, cm.getLine(start.line).length),
-        to: CodeMirror.Pos(end, cm.getLine(end).length),
+        from: window.CodeMirror.Pos(start.line, cm.getLine(start.line).length),
+        to: window.CodeMirror.Pos(end, cm.getLine(end).length),
     };
 
     function headerLevel(lineNo) {
         const line = cm.getLine(lineNo);
         const match = /^\*+/.exec(line);
-        if (match && match.length === 1 && /header/.test(cm.getTokenTypeAt(CodeMirror.Pos(lineNo, 0)))) {
+        if (match && match.length === 1 && /header/.test(cm.getTokenTypeAt(window.CodeMirror.Pos(lineNo, 0)))) {
             return match[0].length;
         }
         return null;
     }
 });
-CodeMirror.registerGlobalHelper("fold", "drawer", function(mode) {
-    return mode.name === "orgmode" ? true : false;
+
+window.CodeMirror.registerGlobalHelper("fold", "drawer", function(mode) {
+    return mode.name === "orgmode";
 }, function(cm, start) {
     const drawer = isBeginningOfADrawer(start.line);
     if (drawer === false) return;
@@ -85,8 +84,8 @@ CodeMirror.registerGlobalHelper("fold", "drawer", function(mode) {
     }
 
     return {
-        from: CodeMirror.Pos(start.line, cm.getLine(start.line).length),
-        to: CodeMirror.Pos(end, cm.getLine(end).length),
+        from: window.CodeMirror.Pos(start.line, cm.getLine(start.line).length),
+        to: window.CodeMirror.Pos(end, cm.getLine(end).length),
     };
 
     function isBeginningOfADrawer(lineNo) {
@@ -99,15 +98,14 @@ CodeMirror.registerGlobalHelper("fold", "drawer", function(mode) {
     }
     function isEndOfADrawer(lineNo) {
         const line = cm.getLine(lineNo);
-        return line.trim() === ":END:" ? true : false;
+        return line.trim() === ":END:";
     }
 });
 
-
-CodeMirror.registerHelper("orgmode", "init", (editor, fn) => {
+window.CodeMirror.registerHelper("orgmode", "init", (editor) => {
     editor.setOption("extraKeys", {
         "Tab": (cm) => org_cycle(cm),
-        "Shift-Tab": (cm) => fn("shifttab", org_shifttab(cm)),
+        "Shift-Tab": (cm) => org_shifttab(cm),
         "Alt-Left": (cm) => org_metaleft(cm),
         "Alt-Right": (cm) => org_metaright(cm),
         "Alt-Enter": (cm) => org_meta_return(cm),
@@ -119,7 +117,6 @@ CodeMirror.registerHelper("orgmode", "init", (editor, fn) => {
         "Shift-Left": (cm) => org_shiftleft(cm),
         "Shift-Right": (cm) => org_shiftright(cm),
     });
-    fn("shifttab", org_set_fold(editor));
 
     editor.on("mousedown", toggleHandler);
     editor.on("touchstart", toggleHandler);
@@ -128,25 +125,24 @@ CodeMirror.registerHelper("orgmode", "init", (editor, fn) => {
     // fold everything except headers by default
     editor.operation(function() {
         for (let i = 0; i < editor.lineCount(); i++) {
-            if (/header/.test(editor.getTokenTypeAt(CodeMirror.Pos(i, 0))) === false) {
-                fold(editor, CodeMirror.Pos(i, 0));
+            if (/header/.test(editor.getTokenTypeAt(window.CodeMirror.Pos(i, 0))) === false) {
+                fold(editor, window.CodeMirror.Pos(i, 0));
             }
         }
     });
-    return CodeMirror.orgmode.destroy.bind(this, editor);
+    return window.CodeMirror.orgmode.destroy.bind(this, editor);
 });
 
-CodeMirror.registerHelper("orgmode", "destroy", (editor) => {
+window.CodeMirror.registerHelper("orgmode", "destroy", (editor) => {
     editor.off("mousedown", toggleHandler);
     editor.off("touchstart", toggleHandler);
     editor.off("gutterClick", foldLine);
 });
 
 function foldLine(cm, line) {
-    const cursor = { line: line, ch: 0 };
+    const cursor = { line, ch: 0 };
     isFold(cm, cursor) ? unfold(cm, cursor) : fold(cm, cursor);
 }
-
 
 let widgets = [];
 function toggleHandler(cm, e) {
@@ -202,7 +198,7 @@ function toggleHandler(cm, e) {
     function _foldHeadline() {
         const line = position.line;
         if (line >= 0) {
-            const cursor = { line: line, ch: 0 };
+            const cursor = { line, ch: 0 };
             isFold(cm, cursor) ? unfold(cm, cursor) : fold(cm, cursor);
         }
     }
@@ -210,14 +206,14 @@ function toggleHandler(cm, e) {
     function _toggleCheckbox() {
         const line = position.line;
         const content = cm.getRange(
-            { line: line, ch: token.start },
-            { line: line, ch: token.end },
+            { line, ch: token.start },
+            { line, ch: token.end },
         );
         const new_content = content === "[X]" || content === "[x]" ? "[ ]" : "[X]";
         cm.replaceRange(
             new_content,
-            { line: line, ch: token.start },
-            { line: line, ch: token.end },
+            { line, ch: token.start },
+            { line, ch: token.end },
         );
     }
 
@@ -225,8 +221,8 @@ function toggleHandler(cm, e) {
         const line = position.line;
         cm.replaceRange(
             "DONE",
-            { line: line, ch: token.start },
-            { line: line, ch: token.end },
+            { line, ch: token.start },
+            { line, ch: token.end },
         );
     }
 
@@ -234,20 +230,20 @@ function toggleHandler(cm, e) {
         const line = position.line;
         cm.replaceRange(
             "TODO",
-            { line: line, ch: token.start },
-            { line: line, ch: token.end },
+            { line, ch: token.start },
+            { line, ch: token.end },
         );
     }
 
     function _togglePriority() {
         const PRIORITIES = [" [#A] ", " [#B] ", " [#C] ", " [#A] "];
         const line = position.line;
-        const content = cm.getRange({ line: line, ch: token.start }, { line: line, ch: token.end });
+        const content = cm.getRange({ line, ch: token.start }, { line, ch: token.end });
         const new_content = PRIORITIES[PRIORITIES.indexOf(content) + 1];
         cm.replaceRange(
             new_content,
-            { line: line, ch: token.start },
-            { line: line, ch: token.end },
+            { line, ch: token.start },
+            { line, ch: token.end },
         );
     }
 
@@ -275,9 +271,10 @@ function toggleHandler(cm, e) {
             if (/^https?\:\/\//.test(src)) {
                 $img.src = src;
             } else {
-                const root_path = dirname(window.location.pathname.replace(/^\/view/, ""));
-                const img_path = src;
-                $img.src = "/api/files/cat?path="+encodeURIComponent(pathBuilder(root_path, img_path));
+                const path = join(location, src).replace(/^\/view/, "");
+                $img.src = "/api/files/cat?path=" + path;
+                const share = currentShare();
+                if (share) $img.src += "&share=" + share;
             }
             $el.appendChild($img);
             return $el;
@@ -301,13 +298,11 @@ function toggleHandler(cm, e) {
         if (/^https?\:\/\//.test(link)) {
             window.open(link, open);
         } else {
-            const root_path = dirname(window.location.pathname.replace(/^\/view/, ""));
+            let url = join(location, link);
             const share = currentShare();
-            const url = share ? "/view"+pathBuilder(root_path, link)+"?share="+share : "/view"+pathBuilder(root_path, link);
+            if (share) url += "?share=" + share;
             window.open(url, open);
         }
     }
 }
-
-
-export default CodeMirror;
+export default window.CodeMirror;

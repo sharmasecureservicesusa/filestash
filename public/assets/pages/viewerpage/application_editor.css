@@ -1,24 +1,23 @@
+/* https://github.com/codemirror/codemirror5/issues/4895 */
 .component_editor {
-    display: flex;
-    flex-grow: 1;
-    min-height: 0;
-    width: 100%;
-}
-.component_editor > div {
-    width: 100%;
     position: relative;
+    flex-grow: 1;
 }
-.component_editor > div #editor {
-    width: 100%;
+.component_editor .CodeMirror {
     position: absolute;
-    left: 0;
     top: 0;
     bottom: 0;
+    left: 0;
+    right: 0;
+    height: 100%;
+}
+
+/* UX Integration */
+.CodeMirror-scroll {
+    -webkit-overflow-scrolling: touch;
 }
 
 .CodeMirror {
-    width: 100%;
-    height: 100%;
     color: #3b4045;
     background: var(--bg-color);
 }
@@ -28,12 +27,15 @@
     padding-bottom: 5px;
 }
 
-.CodeMirror-scroll {
-    -webkit-overflow-scrolling: touch;
-}
-
 .CodeMirror-foldmarker {
     padding: 5px;
+}
+
+.CodeMirror .CodeMirror-cursor{
+    background-color: rgba(198,200,204,0.65);
+}
+.CodeMirror .cm-vim-message {
+    color: var(--error)!important;
 }
 
 /* HIDE LINE NUMBERS ON MOBILE */
@@ -55,10 +57,10 @@
 
 /* SEARCH */
 .CodeMirror-dialog {
-    position: fixed;
+    position: sticky;
     left: 0;
     right: 0;
-    background: #525659;
+    background: var(--color);
     z-index: 15;
     padding: 5px .8em;
     overflow: hidden;
@@ -82,6 +84,9 @@
     background: transparent;
     width: 20em;
     color: white;
+    font-family: inherit;
+    padding-left: 5px;
+    font-size: inherit;
 }
 
 .CodeMirror-dialog button {
@@ -91,7 +96,35 @@
 /* Font stuff */
 .CodeMirror {
     font-size: 16px;
-    font-family: 'Source Code Pro', monospace;
+    font-family: "Source Code Pro", monospace;
+}
+@font-face {
+    font-family: "Source Code Pro";
+    font-style: normal;
+    font-weight: 400;
+    src: local("Source Code Pro"), local("SourceCodePro-Regular"), url(../../fonts/SourceCodePro-Regular-400-latin-ext.woff2) format("woff2");
+    unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+    font-family: "Source Code Pro";
+    font-style: normal;
+    font-weight: 400;
+    src: local("Source Code Pro"), local("SourceCodePro-Regular"), url(../../fonts/SourceCodePro-Regular-400-latin.woff2) format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: "Source Code Pro";
+    font-style: normal;
+    font-weight: 600;
+    src: local('Source Code Pro Semibold'), local('SourceCodePro-Semibold'), url(../../fonts/SourceCodePro-Semibold-600-latin-ext.woff2) format("woff2");
+    unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+    font-family: "Source Code Pro";
+    font-style: normal;
+    font-weight: 600;
+    src: local("Source Code Pro Semibold"), local("SourceCodePro-Semibold"), url(../../fonts/SourceCodePro-Semibold-600-latin.woff2) format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 .cm-s-default .cm-header {
@@ -276,6 +309,9 @@ pre.CodeMirror-line {
 .cm-s-default .cm-quote {
     color: var(--dark);
 }
+.cm-s-default .cm-invalidchar {
+    color: var(--error);
+}
 
 .CodeMirror-gutters {
     box-shadow: 0px 0px 2px rgba(0, 0, 0, 0.1);
@@ -283,8 +319,8 @@ pre.CodeMirror-line {
 
 .CodeMirror-foldmarker {
     padding-left: 5px;
-    color: var(--color);
-    text-shadow: 1px 1px 10px var(--color);
+    color: var(--color)!important;
+    text-shadow: 1px 1px 10px var(--color)!important;
 }
 
 span.CodeMirror-matchingbracket,
@@ -300,7 +336,7 @@ span.CodeMirror-matchingtag {
 
 /* DAR MODE THEME */
 .dark-mode .CodeMirror {
-    background: #242424;
+    background: #232426;
 }
 .dark-mode .CodeMirror, .dark-mode .CodeMirror .CodeMirror-linenumber, .dark-mode .CodeMirror .cm-variable-2, .dark-mode .CodeMirror .cm-variable-3, .dark-mode .CodeMirror .cm-number, .dark-mode .CodeMirror .cm-quote {
     color: #f6f3e8;

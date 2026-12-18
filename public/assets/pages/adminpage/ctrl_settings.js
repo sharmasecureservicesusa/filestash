@@ -1,10 +1,10 @@
-import { createElement, createRender } from "../../lib/skeleton/index.js";
+import { createElement } from "../../lib/skeleton/index.js";
 import rxjs, { effect, applyMutation } from "../../lib/rx.js";
 import { qs, qsa } from "../../lib/dom.js";
 import { createForm, mutateForm } from "../../lib/form.js";
 import { formTmpl } from "../../components/form.js";
 import { generateSkeleton } from "../../components/skeleton.js";
-import { get as getConfig } from "../../model/config.js";
+import { query as getConfig } from "../../model/config.js";
 import ctrlError from "../ctrl_error.js";
 
 import { get as getAdminConfig, save as saveConfig, initConfig } from "./model_config.js";
@@ -47,7 +47,7 @@ export default AdminHOC(async function(render) {
     const init$ = config$.pipe(
         rxjs.mergeMap((formSpec) => createForm(formSpec, tmpl)),
         rxjs.map(($form) => [$form]),
-        applyMutation(qs($container, "[data-bind=\"form\"]"), "replaceChildren"),
+        applyMutation(qs($container, `[data-bind="form"]`), "replaceChildren"),
         rxjs.share(),
     );
     effect(init$);
@@ -55,6 +55,7 @@ export default AdminHOC(async function(render) {
     // feature: handle form change
     effect(init$.pipe(
         useForm$(() => qsa($container, "[data-bind=\"form\"] [name]")),
+        rxjs.debounceTime(250),
         rxjs.mergeMap((formState) => config$.pipe(
             rxjs.first(),
             rxjs.map((formSpec) => mutateForm(formSpec, formState)),
@@ -65,7 +66,7 @@ export default AdminHOC(async function(render) {
     ));
 });
 
-// the config contains stuff wich we don't want to show in this page such as:
+// the config contains stuff which we don't want to show in this page such as:
 // - the middleware info which is set in the backend page
 // - the connections info which is set in the backend page
 // - the constant info which is for the setup page

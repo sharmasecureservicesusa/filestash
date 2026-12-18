@@ -13,24 +13,28 @@
 @import url("./designsystem_alert.css");
 
 :root {
-    --bg-color: #f9f9fa; /*#fafafa;*/
-    --color: #57595A;
+    --bg-color: #f9f9fa;
+    --color: #343637;
     --emphasis: #466372;
     --primary: #9AD1ED;
     --emphasis-primary: #c5e2f1;
     --emphasis-secondary: #466372;
-    --light: #878890;
+    --light: #555758;
     --super-light:  #fafafa;
     --error: #f26d6d;
     --success: #63d9b1;
-    --dark: #3b4045;
+    --dark: #24272a;
+    --surface: #525659;
 
-    --border: rgba(198,200,204,0.3);
+    --border: rgba(198,200,204,0.25);
 }
 
 html {
     font-family: system-ui, sans-serif;
     -webkit-text-size-adjust:100%;
+    font-smoothing: antialiased;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
 }
 body {
     overflow: hidden;
@@ -66,20 +70,22 @@ button::-moz-focus-inner {
     border: 0;
 }
 
-input, textarea, select {
-    transition: border 0.2s;
+body:not([data-accessibility="strict"]) input,
+body:not([data-accessibility="strict"]) textarea,
+body:not([data-accessibility="strict"]) select {
     outline: none;
+    transition: border 0.2s;
 }
 
-button:focus,
-a:focus,
-a:active,
-button::-moz-focus-inner,
-input[type="reset"]::-moz-focus-inner,
-input[type="button"]::-moz-focus-inner,
-input[type="submit"]::-moz-focus-inner,
-select::-moz-focus-inner,
-input[type="file"]>input[type="button"]::-moz-focus-inner {
+body:not([data-accessibility="strict"]) button:focus,
+body:not([data-accessibility="strict"]) a:focus,
+body:not([data-accessibility="strict"]) a:active,
+body:not([data-accessibility="strict"]) button::-moz-focus-inner,
+body:not([data-accessibility="strict"]) input[type="reset"]::-moz-focus-inner,
+body:not([data-accessibility="strict"]) input[type="button"]::-moz-focus-inner,
+body:not([data-accessibility="strict"]) input[type="submit"]::-moz-focus-inner,
+body:not([data-accessibility="strict"]) select::-moz-focus-inner,
+body:not([data-accessibility="strict"]) input[type="file"]>input[type="button"]::-moz-focus-inner {
     outline: none !important;
 }
 
@@ -88,7 +94,7 @@ select:-moz-focusring {
     text-shadow: 0 0 0 #000;
 }
 
-[role="main"] { height: 100%; }
+#app { height: 100%; }
 
 .connect-form input:hover,
 .connect-form textarea:hover,
@@ -122,10 +128,6 @@ select:-moz-focusring {
 }
 
 ::-webkit-scrollbar-thumb {
-    -webkit-border-radius: 2px;
-    -moz-border-radius: 2px;
-    -ms-border-radius: 2px;
-    -o-border-radius: 2px;
     border-radius: 2px;
     background: rgba(0, 0, 0, .2);
 }
@@ -141,4 +143,26 @@ select:-moz-focusring {
     scrollbar-highlight-color: #7d7e94;
     scrollbar-shadow-color: #2d2c4d;
     scrollbar-track-color: rgba(0, 0, 0, .1);
+}
+
+/* skip link */
+body > a[aria-role="navigation"] {
+    position: absolute;
+    left: -999px;
+    top: auto;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+body > a[aria-role="navigation"]:focus-visible {
+    position: fixed;
+    top: 8px;
+    width: fit-content;
+    height: auto;
+    border-radius: 5px;
+    padding: 5px 10px;
+    outline: 2px solid;
+    z-index: 10;
+    left: 50%;
+    background: white
 }

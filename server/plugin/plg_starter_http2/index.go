@@ -7,28 +7,40 @@ package plg_starter_http2
  */
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
-	"github.com/gorilla/mux"
-	. "github.com/mickael-kerjean/filestash/server/common"
-	"github.com/mickael-kerjean/filestash/server/common/ssl"
-	"golang.org/x/crypto/acme/autocert"
 	"net/http"
 	"os"
 	"path/filepath"
 	"time"
+
+	. "github.com/mickael-kerjean/filestash/server/common"
+	"github.com/mickael-kerjean/filestash/server/pkg/ssl"
+
+	"github.com/gorilla/mux"
+	"golang.org/x/crypto/acme/autocert"
 )
 
-var SSL_PATH string = GetAbsolutePath(CERT_PATH, "ssl")
+var (
+	SSL_PATH    string
+	config_port func() int
+)
 
 func init() {
-	os.MkdirAll(SSL_PATH, os.ModePerm)
-	domain := Config.Get("general.host").String()
+	config_port = func() int {
+		return Config.Get("general.port").Int()
+	}
+	Hooks.Register.Onload(func() {
+		SSL_PATH = filepath.Join(GetAbsolutePath(CERT_PATH), "ssl")
+		os.MkdirAll(SSL_PATH, os.ModePerm)
+	})
 
-	Hooks.Register.Starter(func(r *mux.Router) {
+	Hooks.Register.Starter(func(ctx context.Context, r *mux.Router) {
+		domain := Config.Get("general.host").String()
 		Log.Info("[https] starting ...%s", domain)
 		srv := &http.Server{
-			Addr:      fmt.Sprintf(":https"),
+			Addr:      fmt.Sprintf(":%d", config_port()),
 			Handler:   r,
 			TLSConfig: &DefaultTLSConfig,
 			ErrorLog:  NewNilLogger(),
@@ -56,50 +68,34 @@ func init() {
 			srv.TLSConfig.GetCertificate = mngr.GetCertificate
 		}
 
-		go ensureAppHasBooted("https://127.0.0.1/about", fmt.Sprintf("[https] started"))
 		go func() {
-			if err := srv.ListenAndServeTLS("", ""); err != nil {
-				Log.Error("[https]: listen_serve %v", err)
-				return
-			}
+			ensureAppHasBooted(
+				fmt.Sprintf("https://127.0.0.1:%d/about", config_port()),
+				fmt.Sprintf("[https] started"),
+			)
+			<-ctx.Done()
+			srv.Shutdown(context.Background())
 		}()
-		srv := http.Server{
-			Addr:         fmt.Sprintf(":http"),
-			ReadTimeout:  5 * time.Second,
-			WriteTimeout: 5 * time.Second,
-			Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				w.Header().Set("Connection", "close")
-				http.Redirect(
-					w,
-					req,
-					"https://"+req.Host+req.URL.String(),
-					http.StatusMovedPermanently,
-				)
-			}),
-		}
-		if err := srv.ListenAndServe(); err != nil {
-			Log.Error("[https]: http_redirect %v", err)
+		if err := srv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
+			Log.Error("[https]: listen_serve %v", err)
 			return
 		}
 	})
 }
 
 func ensureAppHasBooted(address string, message string) {
-	i := 0
-	for {
+	for i := 0; i < 10; i++ {
 		if i > 10 {
-			Log.Warning("[https] no boot")
+			Log.Warning("[https] didn't boot")
 			break
 		}
 		time.Sleep(250 * time.Millisecond)
 		res, err := HTTPClient.Get(address)
 		if err != nil {
-			i += 1
 			continue
 		}
 		res.Body.Close()
-		if res.StatusCode != http.StatusOK {
-			i += 1
+		if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusNotFound {
 			continue
 		}
 		Log.Info(message)

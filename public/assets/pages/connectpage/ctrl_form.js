@@ -1,11 +1,14 @@
 import { createElement, navigate } from "../../lib/skeleton/index.js";
+import { toHref } from "../../lib/skeleton/router.js";
 import rxjs, { effect, applyMutation, applyMutations, preventDefault, onClick } from "../../lib/rx.js";
 import ajax from "../../lib/ajax.js";
 import { qs, qsa, safe } from "../../lib/dom.js";
-import { animate, slideYIn, transition } from "../../lib/animate.js";
+import { animate, slideYIn, transition, opacityIn } from "../../lib/animate.js";
+import assert from "../../lib/assert.js";
+import { forwardURLParams } from "../../lib/path.js";
 import { createForm } from "../../lib/form.js";
 import { settings_get, settings_put } from "../../lib/settings.js";
-import t from "../../lib/locales.js";
+import t from "../../locales/index.js";
 import { formTmpl } from "../../components/form.js";
 import notification from "../../components/notification.js";
 import { CSS } from "../../helpers/loader.js";
@@ -15,10 +18,11 @@ import ctrlError from "../ctrl_error.js";
 import config$ from "./model_config.js";
 import backend$ from "./model_backend.js";
 import { setCurrentBackend, getCurrentBackend, getURLParams } from "./ctrl_form_state.js";
+import { updateBackend } from "../filespage/cache.js";
 
 const connections$ = config$.pipe(
-    rxjs.map(({ connections = [], auth = [] }) => connections.map((conn) => {
-        conn.middleware = auth.indexOf(conn.label) >= 0;
+    rxjs.map(({ connections, auth }) => (connections || []).map((conn) => {
+        conn.middleware = (auth || []).indexOf(conn.label) >= 0;
         return conn;
     })),
     rxjs.shareReplay(1),
@@ -28,7 +32,7 @@ export default async function(render) {
     const $page = createElement(`
         <div class="no-select component_page_connection_form">
             <style>${await CSS(import.meta.url, "ctrl_form.css")}</style>
-            <div role="navigation" class="buttons scroll-x box"></div>
+            <div role="navigation" class="buttons scroll-x box hidden"></div>
             <div data-bind="form" class="box hidden"><form></form></div>
         </div>
     `);
@@ -46,7 +50,8 @@ export default async function(render) {
         rxjs.map((conns) => conns.map((conn, i) => ({ ...conn, n: i }))),
         rxjs.map((conns) => conns.map(({ label, n }) => createElement(`<button data-current="${n}">${safe(label)}</button>`))),
         applyMutations($nav, "appendChild"),
-        rxjs.tap(() => animate($nav)),
+        rxjs.tap((conns = []) => { if (conns.length > 1) $nav.classList.remove("hidden"); }),
+        rxjs.tap(() => animate($nav, { time: 250, keyframes: opacityIn() })),
     ));
 
     // feature2: select a default storage among all the available ones
@@ -55,7 +60,7 @@ export default async function(render) {
             let n = parseInt(settings_get("login_tab"));
             if (Number.isNaN(n)) n = (conns.length || 0) / 2 - 1;
             if (n < 0 || n >= conns.length) n = 0;
-            return n
+            return n;
         }),
         rxjs.tap((current) => setCurrentBackend(Math.round(current))),
     ));
@@ -67,7 +72,7 @@ export default async function(render) {
                 middleware: { type: "hidden" },
                 label: { type: "hidden", value: label },
             };
-            return backendSpecs[type];
+            return backendSpecs[type] || {};
         })),
     )));
     effect(getCurrentBackend().pipe(
@@ -126,7 +131,7 @@ export default async function(render) {
     const toggleLoader = (hide) => {
         if (hide) {
             $page.classList.add("hidden");
-            $page.parentElement.appendChild($loader);
+            assert.truthy($page.parentElement).appendChild($loader);
         } else {
             $loader.remove();
             $page.classList.remove("hidden");
@@ -165,13 +170,14 @@ export default async function(render) {
     ).pipe(
         rxjs.mergeMap((formData) => { // CASE 1: authentication middleware flow
             if (!("middleware" in formData)) return rxjs.of(formData);
-            let url = "/api/session/auth/?action=redirect";
+            let url = "api/session/auth/?action=redirect";
             url += "&label=" + formData["label"];
             const p = getURLParams();
             if (Object.keys(p).length > 0) {
                 url += "&state=" + btoa(JSON.stringify(p));
             }
-            location.href = url
+            toggleLoader(true);
+            location.href = url;
             return rxjs.EMPTY;
         }),
         rxjs.mergeMap((formData) => { // CASE 2: oauth2 related backends like dropbox and gdrive
@@ -187,7 +193,6 @@ export default async function(render) {
                 rxjs.mergeMap((url) => ajax({ url, responseType: "json" })),
                 rxjs.tap(({ responseJSON }) => location.href = responseJSON.result),
                 rxjs.catchError(ctrlError()),
-                rxjs.mergeMap(() => rxjs.EMPTY),
             );
         }),
         rxjs.mergeMap((formData) => { // CASE 3: regular login
@@ -196,12 +201,15 @@ export default async function(render) {
             return rxjs.of(null).pipe(
                 rxjs.tap(() => toggleLoader(true)),
                 rxjs.mergeMap(() => createSession(formData)),
-                rxjs.tap(({ responseJSON }) => {
-                    let redirectURL = "/files/";
+                rxjs.tap(({ home, backendID }) => {
+                    updateBackend(backendID);
+                    let redirectURL = toHref("/files/");
                     const GET = getURLParams();
                     if (GET["next"]) redirectURL = GET["next"];
-                    else if (responseJSON.result) redirectURL = "/files" + responseJSON.result;
-                    navigate(redirectURL);
+                    else if (home) redirectURL = toHref("/files" + home);
+
+                    if (redirectURL.startsWith("/api/")) return location.replace(redirectURL);
+                    navigate(forwardURLParams(redirectURL, ["nav"]));
                 }),
                 rxjs.catchError((err) => {
                     toggleLoader(false);
@@ -210,5 +218,17 @@ export default async function(render) {
                 })
             );
         }),
+    ));
+
+    // feature7: empty connection handling
+    effect(connections$.pipe(
+        rxjs.filter((conns) => conns.length === 0),
+        rxjs.mergeMap(() => Promise.reject(new Error("there is nothing here"))), // TODO: check translation?
+        rxjs.catchError(ctrlError()),
+    ));
+
+    // feature8: bug on back navigation where loader get stuck
+    effect(rxjs.fromEvent(window, "pageshow").pipe(
+        rxjs.tap((event) => event.persisted && toggleLoader(false)),
     ));
 }

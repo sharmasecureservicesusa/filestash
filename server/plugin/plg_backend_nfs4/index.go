@@ -2,12 +2,14 @@ package plg_backend_nfs4
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"strconv"
 	"strings"
 
 	. "github.com/mickael-kerjean/filestash/server/common"
+	"github.com/mickael-kerjean/filestash/server/pkg/system"
 	"github.com/mickael-kerjean/filestash/server/plugin/plg_backend_nfs4/repo/nfs4"
 )
 
@@ -41,7 +43,7 @@ func (this Nfs4Share) Init(params map[string]string, app *App) (IBackend, error)
 		}
 	}
 	if params["machine_name"] == "" {
-		params["machine_name"] = "filestash"
+		params["machine_name"] = APPNAME
 	}
 	if strings.Contains(params["hostname"], ":") == false {
 		params["hostname"] = params["hostname"] + DEFAULT_PORT
@@ -77,7 +79,7 @@ func (this Nfs4Share) LoginForm() Form {
 				Name:        "advanced",
 				Type:        "enable",
 				Placeholder: "Advanced",
-				Target:      []string{"nfs_uid", "nfs_gid", "nfs_machinename"},
+				Target:      []string{"nfs_uid", "nfs_gid", "nfs_machinename", "nfs_chroot"},
 			},
 			FormElement{
 				Id:          "nfs_uid",
@@ -96,6 +98,12 @@ func (this Nfs4Share) LoginForm() Form {
 				Name:        "machine_name",
 				Type:        "text",
 				Placeholder: "machine name",
+			},
+			FormElement{
+				Id:          "nfs_chroot",
+				Name:        "path",
+				Type:        "text",
+				Placeholder: "chroot",
 			},
 		},
 	}
@@ -117,10 +125,37 @@ func (this Nfs4Share) Ls(path string) ([]os.FileInfo, error) {
 				return "file"
 			}(),
 			FSize: int64(info.Size),
-			FTime: int64(info.Mtime.Nanosecond()),
+			FTime: info.Mtime.Unix(),
+			Metadata: map[string]any{
+				"uid":   info.Owner,
+				"gid":   info.Group,
+				"owner": system.Username(info.Owner),
+				"group": system.Groupname(info.Group),
+				"mode":  fmt.Sprintf("%#o", info.Mode),
+				"atime": info.Atime.UnixMilli(),
+				"mtime": info.Mtime.UnixMilli(),
+			},
 		})
 	}
 	return files, nil
+}
+
+func (this Nfs4Share) Stat(path string) (os.FileInfo, error) {
+	finfo, err := this.client.GetFileInfo(path)
+	if err != nil {
+		return nil, err
+	}
+	return File{
+		FName: finfo.Name,
+		FType: func() string {
+			if finfo.IsDir {
+				return "directory"
+			}
+			return "file"
+		}(),
+		FSize: int64(finfo.Size),
+		FTime: finfo.Mtime.Unix(),
+	}, nil
 }
 
 func (this Nfs4Share) Cat(path string) (io.ReadCloser, error) {
@@ -129,7 +164,10 @@ func (this Nfs4Share) Cat(path string) (io.ReadCloser, error) {
 		return nil, err
 	}
 	pr, pw := io.Pipe()
-	go this.client.ReadFileAll(path, pw)
+	go func() {
+		_, _ = this.client.ReadFileAll(path, pw)
+		pw.Close()
+	}()
 	return pr, nil
 }
 
@@ -139,9 +177,9 @@ func (this Nfs4Share) Mkdir(path string) error {
 
 func (this Nfs4Share) Rm(path string) error {
 	if strings.HasSuffix(path, "/") {
-		return ErrNotImplemented
+		return nfs4.RemoveRecursive(this.client, path)
 	}
-	return nfs4.RemoveRecursive(this.client, path)
+	return this.client.DeleteFile(path)
 }
 
 func (this Nfs4Share) Mv(from string, to string) error {

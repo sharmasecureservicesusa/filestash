@@ -3,12 +3,6 @@ package plg_editor_onlyoffice
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/gorilla/mux"
-	. "github.com/mickael-kerjean/filestash/server/common"
-	"github.com/mickael-kerjean/filestash/server/ctrl"
-	. "github.com/mickael-kerjean/filestash/server/middleware"
-	"github.com/mickael-kerjean/filestash/server/model"
-	"github.com/patrickmn/go-cache"
 	"io"
 	"net"
 	"net/http"
@@ -17,71 +11,174 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"text/template"
 	"time"
+
+	. "github.com/mickael-kerjean/filestash/server/common"
+
+	"github.com/mickael-kerjean/filestash/server/middleware"
+	"github.com/mickael-kerjean/filestash/server/pkg/env"
+	"github.com/mickael-kerjean/filestash/server/pkg/permissions"
+
+	"github.com/gorilla/mux"
+	"github.com/patrickmn/go-cache"
 )
 
 var (
 	SECRET_KEY_DERIVATE_FOR_ONLYOFFICE string
-	OnlyOfficeCache                    *cache.Cache
+
+	onlyoffice_cache *cache.Cache
+	plugin_enable    func() bool
+	server_url       func() string
+	can_chat         func() bool
+	can_copy         func() bool
+	can_comment      func() bool
+	can_download     func() bool
+	can_edit         func() bool
+	can_print        func() bool
 )
 
-type OnlyOfficeCacheData struct {
+type onlyOfficeCacheData struct {
 	Path string
 	Save func(path string, file io.Reader) error
 	Cat  func(path string) (io.ReadCloser, error)
 }
 
 func init() {
-	plugin_enable := func() bool {
+	plugin_enable = func() bool {
 		return Config.Get("features.office.enable").Schema(func(f *FormElement) *FormElement {
 			if f == nil {
 				f = &FormElement{}
 			}
 			f.Name = "enable"
 			f.Type = "enable"
-			f.Target = []string{"onlyoffice_server", "onlyoffice_can_download"}
-			f.Description = "Enable/Disable the office suite to manage word, excel and powerpoint documents. This setting requires a restart to comes into effect"
+			f.Target = []string{"onlyoffice_server", "onlyoffice_can_chat", "onlyoffice_can_copy", "onlyoffice_can_comment", "onlyoffice_can_download", "onlyoffice_can_edit", "onlyoffice_can_print"}
+			f.Description = "Enable/Disable the office suite and options to manage word, excel and powerpoint documents."
 			f.Default = false
 			if u := os.Getenv("ONLYOFFICE_URL"); u != "" {
 				f.Default = true
 			}
 			return f
 		}).Bool()
-	}()
-	Config.Get("features.office.onlyoffice_server").Schema(func(f *FormElement) *FormElement {
-		if f == nil {
-			f = &FormElement{}
-		}
-		f.Id = "onlyoffice_server"
-		f.Name = "onlyoffice_server"
-		f.Type = "text"
-		f.Description = "Location of your OnlyOffice server"
-		f.Default = "http://127.0.0.1:8080"
-		f.Placeholder = "Eg: http://127.0.0.1:8080"
-		if u := os.Getenv("ONLYOFFICE_URL"); u != "" {
-			f.Default = u
-			f.Placeholder = fmt.Sprintf("Default: '%s'", u)
-		}
-		return f
-	})
-	Config.Get("features.office.can_download").Schema(func(f *FormElement) *FormElement {
-		if f == nil {
-			f = &FormElement{}
-		}
-		f.Id = "onlyoffice_can_download"
-		f.Name = "can_download"
-		f.Type = "boolean"
-		f.Description = "Display Download button in onlyoffice"
-		f.Default = true
-		return f
-	})
-
-	if plugin_enable == false {
-		return
 	}
 
-	SECRET_KEY_DERIVATE_FOR_ONLYOFFICE = Hash("ONLYOFFICE_"+SECRET_KEY, len(SECRET_KEY))
-	Hooks.Register.HttpEndpoint(func(r *mux.Router, app *App) error {
+	server_url = func() string {
+		return Config.Get("features.office.onlyoffice_server").Schema(func(f *FormElement) *FormElement {
+			if f == nil {
+				f = &FormElement{}
+			}
+			f.Id = "onlyoffice_server"
+			f.Name = "onlyoffice_server"
+			f.Type = "text"
+			f.Description = "Location of your OnlyOffice server"
+			f.Default = "http://127.0.0.1:8080"
+			f.Placeholder = "Eg: http://127.0.0.1:8080"
+			if u := os.Getenv("ONLYOFFICE_URL"); u != "" {
+				f.Default = u
+				f.Placeholder = fmt.Sprintf("Default: '%s'", u)
+			}
+			return f
+		}).String()
+	}
+
+	can_chat = func() bool {
+		return Config.Get("features.office.can_chat").Schema(func(f *FormElement) *FormElement {
+			if f == nil {
+				f = &FormElement{}
+			}
+			f.Id = "onlyoffice_can_chat"
+			f.Name = "can_chat"
+			f.Type = "boolean"
+			f.Description = "Enable/Disable chat in onlyoffice"
+			f.Default = false
+			return f
+		}).Bool()
+	}
+
+	can_copy = func() bool {
+		return Config.Get("features.office.can_copy").Schema(func(f *FormElement) *FormElement {
+			if f == nil {
+				f = &FormElement{}
+			}
+			f.Id = "onlyoffice_can_copy"
+			f.Name = "can_copy"
+			f.Type = "boolean"
+			f.Description = "Enable/Disable copy text in onlyoffice"
+			f.Default = false
+			return f
+		}).Bool()
+	}
+
+	can_comment = func() bool {
+		return Config.Get("features.office.can_comment").Schema(func(f *FormElement) *FormElement {
+			if f == nil {
+				f = &FormElement{}
+			}
+			f.Id = "onlyoffice_can_comment"
+			f.Name = "can_comment"
+			f.Type = "boolean"
+			f.Description = "Enable/Disable comments in onlyoffice"
+			f.Default = false
+			return f
+		}).Bool()
+	}
+
+	can_edit = func() bool {
+		return Config.Get("features.office.can_edit").Schema(func(f *FormElement) *FormElement {
+			if f == nil {
+				f = &FormElement{}
+			}
+			f.Id = "onlyoffice_can_edit"
+			f.Name = "can_edit"
+			f.Type = "boolean"
+			f.Description = "Enable/Disable editing in onlyoffice"
+			f.Default = true
+			return f
+		}).Bool()
+	}
+
+	can_download = func() bool {
+		return Config.Get("features.office.can_download").Schema(func(f *FormElement) *FormElement {
+			if f == nil {
+				f = &FormElement{}
+			}
+			f.Id = "onlyoffice_can_download"
+			f.Name = "can_download"
+			f.Type = "boolean"
+			f.Description = "Display Download button in onlyoffice"
+			f.Default = true
+			return f
+		}).Bool()
+	}
+	can_print = func() bool {
+		return Config.Get("features.office.can_print").Schema(func(f *FormElement) *FormElement {
+			if f == nil {
+				f = &FormElement{}
+			}
+			f.Id = "onlyoffice_can_print"
+			f.Name = "can_print"
+			f.Type = "boolean"
+			f.Description = "Enable/Disable printing in onlyoffice"
+			f.Default = false
+			return f
+		}).Bool()
+	}
+
+	Hooks.Register.Onload(func() {
+		SECRET_KEY_DERIVATE_FOR_ONLYOFFICE = Hash("ONLYOFFICE_"+env.SECRET_KEY, len(env.SECRET_KEY))
+		onlyoffice_cache = cache.New(720*time.Minute, 720*time.Minute)
+
+		plugin_enable()
+		server_url()
+		can_chat()
+		can_copy()
+		can_comment()
+		can_download()
+		can_edit()
+		can_print()
+	})
+
+	Hooks.Register.HttpEndpoint(func(r *mux.Router) error {
 		oods := r.PathPrefix("/onlyoffice").Subrouter()
 		oods.PathPrefix("/static/").HandlerFunc(StaticHandler).Methods("GET", "POST")
 		oods.HandleFunc("/event", OnlyOfficeEventHandler).Methods("POST")
@@ -89,29 +186,29 @@ func init() {
 
 		r.HandleFunc(
 			COOKIE_PATH+"onlyoffice/iframe",
-			NewMiddlewareChain(
+			middleware.NewMiddlewareChain(
 				IframeContentHandler,
-				[]Middleware{SessionStart, LoggedInOnly},
-				*app,
+				[]Middleware{middleware.SessionStart, middleware.LoggedInOnly},
 			),
 		).Methods("GET")
 		return nil
 	})
 	Hooks.Register.XDGOpen(`
-    if(mime === "application/word" || mime === "application/msword" ||
-       mime === "application/vnd.oasis.opendocument.text" || mime === "application/vnd.oasis.opendocument.spreadsheet" ||
-       mime === "application/excel" || mime === "application/vnd.ms-excel" || mime === "application/powerpoint" ||
-       mime === "application/vnd.ms-powerpoint" || mime === "application/vnd.oasis.opendocument.presentation" ) {
+        if(mime === "application/word" || mime === "application/msword" ||
+           mime === "application/vnd.oasis.opendocument.text" || mime === "application/vnd.oasis.opendocument.spreadsheet" ||
+           mime === "application/excel" || mime === "application/vnd.ms-excel" || mime === "application/powerpoint" ||
+           mime === "application/vnd.ms-powerpoint" || mime === "application/vnd.oasis.opendocument.presentation" ) {
               return ["appframe", {"endpoint": "/api/onlyoffice/iframe"}];
-       }
-    `)
-	OnlyOfficeCache = cache.New(720*time.Minute, 720*time.Minute)
+           }
+   `)
 }
 
 func StaticHandler(res http.ResponseWriter, req *http.Request) {
+	if plugin_enable() == false {
+		return
+	}
 	req.URL.Path = strings.TrimPrefix(req.URL.Path, "/onlyoffice/static")
-	oodsLocation := Config.Get("features.office.onlyoffice_server").String()
-	u, err := url.Parse(oodsLocation)
+	u, err := url.Parse(server_url())
 	if err != nil {
 		SendErrorResult(res, err)
 		return
@@ -158,10 +255,14 @@ func StaticHandler(res http.ResponseWriter, req *http.Request) {
 }
 
 func IframeContentHandler(ctx *App, res http.ResponseWriter, req *http.Request) {
-	if model.CanRead(ctx) == false {
+	if plugin_enable() == false {
+		Log.Warning("plg_editor_onlyoffice::handler request_disabled")
+		return
+	}
+	if permissions.CanRead(ctx) == false {
 		SendErrorResult(res, ErrPermissionDenied)
 		return
-	} else if oodsLocation := Config.Get("features.office.onlyoffice_server").String(); oodsLocation == "" {
+	} else if server_url() == "" {
 		res.WriteHeader(http.StatusServiceUnavailable)
 		res.Write([]byte("<p>The Onlyoffice server hasn't been configured</p>"))
 		res.Write([]byte("<style>p {color: white; text-align: center; margin-top: 50px; font-size: 20px; opacity: 0.6; font-family: monospace; } </style>"))
@@ -182,24 +283,24 @@ func IframeContentHandler(ctx *App, res http.ResponseWriter, req *http.Request) 
 		localip                 string
 	)
 	query := req.URL.Query()
-	path, err := ctrl.PathBuilder(ctx, query.Get("path"))
+	path, err := PathBuilder(ctx, query.Get("path"))
 	if err != nil {
 		SendErrorResult(res, err)
 		return
 	}
 
-	userId = GenerateID(ctx)
+	userId = GenerateID(ctx.Session)
 	f, err := ctx.Backend.Cat(path)
 	if err != nil {
 		SendErrorResult(res, err)
 		return
 	}
 	key = HashStream(f, 20)
-	key = Hash(key+userId+path, 20)
+	key = Hash(key+userId+path+fmt.Sprint(permissions.CanEdit(ctx)), 20)
 
 	filename = filepath.Base(path)
 	oodsMode = func() string {
-		if model.CanEdit(ctx) == false {
+		if permissions.CanEdit(ctx) == false {
 			return "view"
 		}
 		return "edit"
@@ -303,9 +404,20 @@ func IframeContentHandler(ctx *App, res http.ResponseWriter, req *http.Request) 
 		}
 		return ""
 	}(path)
+	cData := &onlyOfficeCacheData{path, nil, ctx.Backend.Cat}
+	if permissions.CanEdit(ctx) {
+		cData.Save = ctx.Backend.Save
+		for _, auth := range Hooks.Get.AuthorisationMiddleware() {
+			if auth.Save(ctx, path) != nil {
+				cData.Save = nil
+				break
+			}
+		}
+	}
+	onlyoffice_cache.Set(key, cData, cache.DefaultExpiration)
 	filetype = strings.TrimPrefix(filepath.Ext(filename), ".")
-	OnlyOfficeCache.Set(key, &OnlyOfficeCacheData{path, ctx.Backend.Save, ctx.Backend.Cat}, cache.DefaultExpiration)
-	res.Write([]byte(fmt.Sprintf(`<!DOCTYPE html>
+
+	tmpl, err := template.New("onlyoffice").Parse(`<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="utf-8">
@@ -313,7 +425,7 @@ func IframeContentHandler(ctx *App, res http.ResponseWriter, req *http.Request) 
    <meta name="viewport" content="width=device-width, initial-scale=1">
   </head>
   <body>
-    <style> body { margin: 0; } body, html{ height: 100%%; } iframe { width: 100%%; height: 100%%; } </style>
+    <style> body { margin: 0; } body, html{ height: 100%; } iframe { width: 100%; height: 100%; } </style>
     <div id="placeholder"></div>
     <script type="text/javascript" src="/onlyoffice/static/web-apps/apps/api/documents/api.js"></script>
     <script>
@@ -322,29 +434,34 @@ func IframeContentHandler(ctx *App, res http.ResponseWriter, req *http.Request) 
 
       function loadApplication() {
           new DocsAPI.DocEditor("placeholder", {
-              "token": "foobar",
-              "documentType": "%s",
-              "type": "%s",
+              "token": "{{ .token }}",
+              "documentType": "{{ .contentType }}",
+              "type": "{{ .device }}",
               "document": {
-                  "title": "%s",
-                  "url": "%s/onlyoffice/content?key=%s",
-                  "fileType": "%s",
-                  "key": "%s",
+                  "title": "{{ .filename }}",
+                  "url": "{{ .base }}/onlyoffice/content?key={{ .key }}",
+                  "fileType": "{{ .filetype }}",
+                  "key": "{{ .key }}",
                   "permissions": {
-                      "download": %s
+				  	  "chat": {{ .can_chat }},
+		 			  "copy": {{ .can_copy }},
+					  "comment": {{ .can_comment }},
+                      "download": {{ .can_download }},
+					  "edit": {{ .can_edit }},
+	   				  "print": {{ .can_print }}
                   }
               },
               "editorConfig": {
-                  "callbackUrl": "%s/onlyoffice/event",
-                  "mode": "%s",
+                  "callbackUrl": "{{ .base }}/onlyoffice/event",
+                  "mode": "{{ .mode }}",
                   "customization": {
                       "autosave": false,
                       "forcesave": true,
                       "compactHeader": true
                   },
                   "user": {
-                      "id": "%s",
-                      "name": "%s"
+                      "id": "{{ .userID }}",
+                      "name": "{{ .userName }}"
                   }
               }
           });
@@ -357,39 +474,52 @@ func IframeContentHandler(ctx *App, res http.ResponseWriter, req *http.Request) 
       }
     </script>
   </body>
-</html>`,
-		contentType,
-		oodsDevice,
-		filename,
-		filestashServerLocation, key,
-		filetype,
-		key,
-		func() string {
-			if Config.Get("features.office.can_download").Bool() {
-				return "true"
-			}
-			return "false"
-		}(),
-		filestashServerLocation,
-		oodsMode,
-		userId,
-		username,
-	)))
+</html>
+`)
+	if err != nil {
+		res.Write([]byte(err.Error()))
+		return
+	}
+	if err := tmpl.Execute(res, map[string]interface{}{
+		"base":         filestashServerLocation,
+		"can_chat":     can_chat(),
+		"can_copy":     can_copy(),
+		"can_comment":  can_comment(),
+		"can_download": can_download(),
+		"can_edit":     can_edit(),
+		"can_print":    can_print(),
+		"contentType":  contentType,
+		"device":       oodsDevice,
+		"filename":     filename,
+		"filetype":     filetype,
+		"key":          key,
+		"mode":         oodsMode,
+		"token":        "foobar",
+		"type":         contentType,
+		"userID":       userId,
+		"userName":     username,
+	}); err != nil {
+		res.Write([]byte(err.Error()))
+		return
+	}
 }
 
 func FetchContentHandler(res http.ResponseWriter, req *http.Request) {
+	if plugin_enable() == false {
+		return
+	}
 	var key string
 	if key = req.URL.Query().Get("key"); key == "" {
 		SendErrorResult(res, NewError("unspecified key", http.StatusBadRequest))
 		return
 	}
-	c, found := OnlyOfficeCache.Get(key)
+	c, found := onlyoffice_cache.Get(key)
 	if found == false {
 		res.WriteHeader(http.StatusInternalServerError)
 		res.Write([]byte(`{"error": 1, "message": "missing data fetcher handler"}`))
 		return
 	}
-	cData, valid := c.(*OnlyOfficeCacheData)
+	cData, valid := c.(*onlyOfficeCacheData)
 	if valid == false {
 		res.WriteHeader(http.StatusInternalServerError)
 		res.Write([]byte(`{"error": 1, "message": "invalid cache"}`))
@@ -405,7 +535,7 @@ func FetchContentHandler(res http.ResponseWriter, req *http.Request) {
 	f.Close()
 }
 
-type OnlyOfficeEventObject struct {
+type onlyOfficeEventObject struct {
 	Actions []struct {
 		Type   int    `json: "type"`
 		UserId string `json: "userid" `
@@ -431,7 +561,10 @@ type OnlyOfficeEventObject struct {
 }
 
 func OnlyOfficeEventHandler(res http.ResponseWriter, req *http.Request) {
-	event := OnlyOfficeEventObject{}
+	if plugin_enable() == false {
+		return
+	}
+	event := onlyOfficeEventObject{}
 	if err := json.NewDecoder(req.Body).Decode(&event); err != nil {
 		SendErrorResult(res, err)
 		return
@@ -453,26 +586,32 @@ func OnlyOfficeEventHandler(res http.ResponseWriter, req *http.Request) {
 	case 5:
 		Log.Warning("[onlyoffice] undocumented status. %+v", event)
 	case 6: // document is being edited, but the current document state is saved
-		saveObject, found := OnlyOfficeCache.Get(event.Key)
+		saveObject, found := onlyoffice_cache.Get(event.Key)
 		if found == false {
 			res.WriteHeader(http.StatusInternalServerError)
 			res.Write([]byte(`{"error": 1, "message": "doens't know where to store the given data"}`))
 			return
 		}
-		cData, valid := saveObject.(*OnlyOfficeCacheData)
-		if valid == false {
+		cData, valid := saveObject.(*onlyOfficeCacheData)
+		if valid == false || cData.Save == nil {
 			res.WriteHeader(http.StatusInternalServerError)
 			res.Write([]byte(`{"error": 1, "message": "[internal error] invalid save handler"}`))
 			return
 		}
-
-		r, err := http.NewRequest("GET", event.Url, nil)
+		u, err := url.Parse(event.Url)
+		if err != nil {
+			res.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		s, _ := url.Parse(server_url())
+		u.Scheme, u.Host, u.Path = s.Scheme, s.Host, strings.TrimPrefix(u.Path, "/onlyoffice/static")
+		r, err := http.NewRequest("GET", u.String(), nil)
 		if err != nil {
 			res.WriteHeader(http.StatusInternalServerError)
 			res.Write([]byte(`{"error": 1, "message": "couldn't fetch the document on the oods server"}`))
 			return
 		}
-		f, err := HTTPClient.Do(r)
+		f, err := HTTPClient().Do(r)
 		if err = cData.Save(cData.Path, f.Body); err != nil {
 			res.WriteHeader(http.StatusInternalServerError)
 			res.Write([]byte(`{"error": 1, "message": "error while saving the document"}`))
